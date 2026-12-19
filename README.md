@@ -1,5 +1,7 @@
 # Tiny Specan
 
+**Pi Zero 2 W + Pirate Audio 3W Stereo Amp** — see [the receiver setup and controls](PIRATE.md) for FM, AM, spectrum, waterfall and optional PiSugar S power source indicator. The instructions below cover the original Adafruit build.
+
 Tiny Specan is a pocket-sized spectrum analyzer built around a Raspberry Pi Zero 2W, an Adafruit 1.3" Color TFT Bonnet, and an RTL-SDR dongle. It gives you a live RF "heads-up display" in your hand: spectrum, simple waterfall, peak-hold, and quick controls for step/BW.
 
 > **Use case:** throw it in a bag, power it from a USB bank or PiSugar, and sweep common bands for activity without needing a laptop.
