@@ -2,7 +2,7 @@
 
 Use a Pi Zero 2 W with a soldered header, the [Pirate Audio 3W Stereo Amp](https://shop.pimoroni.com/products/pirate-audio-3w-stereo-amp), compatible passive speakers, and an RTL-SDR with an antenna on the USB data port via OTG. Power off before connecting the boards. Wire each speaker to its own + and − pair. Keep the amplifier outputs isolated from ground and from each other.
 
-Start with a stable USB supply. For portable use, the optional PiSugar 2 mounts underneath and communicates via I²C on BCM 2/3. Check clearance and power stability with the SDR plugged in before raising the volume. If the Pi resets or USB drops out, check `vcgencmd get_throttled` and test with a powered USB hub.
+Start with a stable USB supply. For portable use, the optional PiSugar S mounts underneath and supplies up to 5 V at 2.5 A. Check clearance and power stability with the SDR plugged in before raising the volume. If the Pi resets or USB drops out, check `vcgencmd get_throttled` and test with a powered USB hub.
 
 ## Set up Raspberry Pi OS Lite 64-bit (Trixie)
 
@@ -16,11 +16,10 @@ python3 -m venv --system-site-packages .venv
 sudo nano /boot/firmware/config.txt
 ```
 
-Under `[all]`, enable these settings once. Change any existing `dtparam=audio=on` to off. Skip I²C if you have no battery board.
+Under `[all]`, enable these settings once. Change any existing `dtparam=audio=on` to off.
 
 ```ini
 dtparam=spi=on
-dtparam=i2c_arm=on
 dtparam=audio=off
 dtoverlay=hifiberry-dac
 gpio=25=op,dh
@@ -46,16 +45,20 @@ Reboot. The [Pimoroni examples](https://github.com/pimoroni/pirate-audio) use SP
 
 The white line marks the tuned frequency. Gold dots show recent peaks. Span changes only the view. The display uses relative levels. Tuning stays in the selected mode until you switch presets. Broadcast FM uses 75 µs de-emphasis. NOAA, FRS/GMRS and 2 m use narrow FM, and airband uses AM. Mono audio goes to both speakers at 48 kHz. There is no squelch, so empty channels can be loud. Keep volume low while tuning.
 
-## Battery
+## PiSugar S power indicator
 
-Install the official [PiSugar power manager](https://github.com/PiSugar/pisugar-power-manager-rs#readme) following its Raspberry Pi instructions and select the PiSugar 2 model matching your LED count. Keep its management ports off untrusted networks. Check the local server from the project directory with
+The [PiSugar S](https://docs.pisugar.com/docs/product-wiki/battery/pisugar-s-series) supplies power without software. It cannot report remaining charge or charging status. Skip the PiSugar power manager. By default the receiver leaves GPIO 3 alone and hides the indicator.
+
+To show the power source, disable I²C-1 (set `dtparam=i2c_arm=off` in the boot configuration), shut down and power off, then set the PiSugar S AUTO switch to ON. Boot and run
 
 ```sh
-.venv/bin/python -c 'from pirate_radio import battery; print(battery())'
+.venv/bin/python pirate_radio.py --pisugar-s
 ```
 
-The UI polls `get battery` on localhost TCP port 8423 every five seconds. A missing or invalid reading displays `--%`. Zero is a valid reading. No shutdown or charging settings are changed by the receiver.
+Connect the charger to the PiSugar S. The upper right should show EXT (external power present, GPIO 3 low). Unplug the charger and check for BAT (battery power, GPIO 3 high). The wake button shares this line and can briefly trigger EXT. AUTO also allows startup when external power returns.
+
+If you use I²C-1, keep AUTO off and omit the flag. AUTO holds the I²C clock low while plugged in. Shut the Pi down before the battery runs flat because the S can cut power without warning.
 
 ## Verification
 
-Run `.venv/bin/python -m unittest -v` without attached hardware to check synthetic reception, stereo PCM, mute, zoom, buttons and simulated battery readings. Physical pin behavior, sustained real-time throughput, RF sensitivity, speaker output and battery runtime still need bench testing.
+Run `.venv/bin/python -m unittest -v` without attached hardware to check synthetic reception, stereo PCM, mute, zoom, buttons and simulated power source changes. Physical pin behavior, sustained real-time throughput, RF sensitivity, speaker output and battery runtime still need bench testing.

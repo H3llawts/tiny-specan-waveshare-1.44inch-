@@ -4,7 +4,7 @@ import argparse
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from queue import SimpleQueue
-import socket
+from pathlib import Path
 import subprocess
 import threading
 import time
@@ -80,18 +80,11 @@ class Receiver:
         return audio / self.level
 
 
-def battery():
-    try:
-        with socket.create_connection(("127.0.0.1", 8423), timeout=0.25) as sock:
-            sock.sendall(b"get battery\n")
-            with sock.makefile("rb") as stream:
-                key, value = stream.readline(64).split(b":", 1)
-            level = float(value)
-            if key == b"battery" and 0 <= level <= 100:
-                return round(level)
-    except (OSError, ValueError):
-        pass
-    return None
+def power_label(sense):
+    # With AUTO on, the S pulls GPIO3 low when external power is present.
+    if sense is None:
+        return ""
+    return "EXT" if sense.is_active else "BAT"
 
 
 @dataclass(frozen=True)
@@ -138,7 +131,7 @@ class Screen:
         self.large = ImageFont.truetype(path, 30)
         self.last = None
 
-    def render(self, cfg, db, charge):
+    def render(self, cfg, db, power=""):
         tuning = cfg.freq, cfg.zoom, cfg.preset
         if self.last != tuning:
             self.water = Image.new("RGB", (240, 82))
@@ -162,15 +155,7 @@ class Screen:
         cyan = "#58ead7"
         gold = "#ffca61"
         d.text((6, 2), f"{name} / {mode}", cyan, self.small)
-        pct = "--%" if charge is None else f"{charge}%"
-        d.text((207, 2), pct, "white", self.small, anchor="ra")
-        d.rectangle((212, 6, 233, 15), outline="white")
-        d.rectangle((234, 9, 235, 12), fill="white")
-        if charge:
-            d.rectangle(
-                (214, 8, 214 + round(17 * charge / 100), 13),
-                fill=cyan if charge > 15 else "#ff584a",
-            )
+        d.text((234, 2), power, gold, self.small, anchor="ra")
         d.text((4, 17), f"{cfg.freq/1e6:.4f}", "white", self.large)
         d.text((179, 29), "MHz", cyan, self.small)
         d.text(
@@ -228,13 +213,22 @@ def bind(btn, name, controls):
 
 def main():
     import st7789
-    from gpiozero import Button
+    from gpiozero import Button, DigitalInputDevice
     from rtlsdr import RtlSdr
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", default="plughw:CARD=sndrpihifiberry,DEV=0")
     parser.add_argument("--y-pin", type=int, choices=[20, 24], default=24)
+    parser.add_argument(
+        "--pisugar-s",
+        action="store_true",
+        help="Show EXT/BAT on GPIO3 (AUTO on, I2C-1 disabled)",
+    )
     args = parser.parse_args()
+    if args.pisugar_s and Path("/sys/class/i2c-adapter/i2c-1").exists():
+        parser.error(
+            "Disable I2C-1 before using --pisugar-s or turn AUTO off and omit the flag."
+        )
     lcd = st7789.ST7789(
         port=0, cs=1, dc=9, backlight=13, rotation=90, spi_speed_hz=40_000_000
     )
@@ -243,6 +237,10 @@ def main():
     screen = Screen()
     with ExitStack() as stack:
         stack.callback(lcd.set_backlight, False)
+        sense = None
+        if args.pisugar_s:
+            sense = DigitalInputDevice(3, pull_up=True)
+            stack.callback(sense.close)
         for key, pin in zip("ABXY", (5, 6, 16, args.y_pin)):
             button = Button(pin, pull_up=True, bounce_time=0.03)
             stack.callback(button.close)
@@ -275,16 +273,12 @@ def main():
         stack.callback(player.terminate)
 
         def display():
-            next_poll = 0
             try:
                 while not stop.is_set():
                     cfg, db = frames.get()
                     if cfg is None:
                         break
-                    if time.monotonic() >= next_poll:
-                        charge = battery()
-                        next_poll = time.monotonic() + 5
-                    lcd.display(screen.render(cfg, db, charge))
+                    lcd.display(screen.render(cfg, db, power_label(sense)))
             finally:
                 stop.set()
 

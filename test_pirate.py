@@ -1,4 +1,3 @@
-import io
 import unittest
 from unittest.mock import patch
 
@@ -38,7 +37,7 @@ class TestRadio(unittest.TestCase):
         for i in range(3):
             db = p.spectrum(station("AM"), i)
             self.assertEqual(db.argmax(), 120)
-            image = screen.render(p.Settings(zoom=i), db, None)
+            image = screen.render(p.Settings(zoom=i), db)
             self.assertEqual(image.size, (240, 240))
 
     def test_controls(self):
@@ -49,20 +48,14 @@ class TestRadio(unittest.TestCase):
         self.assertTrue(s.press("Y", False).muted)
         self.assertEqual(s.press("Y", True).zoom, 1)
 
-    @patch("pirate_radio.socket.create_connection")
-    def test_battery(self, connect):
-        sock = connect.return_value.__enter__.return_value
-        for response, expected in [
-            (b"battery: 0", 0),
-            (b"battery: 87.9", 88),
-            (b"battery: 101", None),
-            (b"bad", None),
-        ]:
-            sock.makefile.return_value = io.BytesIO(response + b"\n")
-            self.assertEqual(p.battery(), expected)
-            sock.sendall.assert_called_with(b"get battery\n")
-        connect.side_effect = TimeoutError()
-        self.assertIsNone(p.battery())
+    def test_power_source(self):
+        from unittest.mock import Mock
+
+        self.assertEqual(p.power_label(None), "")
+        sense = Mock(is_active=True)
+        self.assertEqual(p.power_label(sense), "EXT")
+        sense.is_active = False
+        self.assertEqual(p.power_label(sense), "BAT")
 
     def test_button_release(self):
         from queue import SimpleQueue
